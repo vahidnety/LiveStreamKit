@@ -5,3 +5,8 @@ build/
 xcuserdata/
 .swiftpm/
 Package.resolved
+
+# Xcode user-specific files
+**/xcuserdata/
+*.xcuserstate
+DerivedData/
