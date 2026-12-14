@@ -12,12 +12,14 @@ import AVKit
 struct ContentView: View {
 
     @StateObject private var player = LiveStreamPlayer()
+    @StateObject private var analytics = PlaybackAnalytics()
 
     private let streamURL = URL(
         string: "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8"
     )!
 
     var body: some View {
+
         VStack(spacing: 20) {
 
             Text("LiveStreamKit")
@@ -25,7 +27,6 @@ struct ContentView: View {
 
             VideoPlayer(player: player.player)
                 .frame(height: 250)
-                .background(.black)
 
             Text("Playback: \(player.state.description)")
                 .font(.headline)
@@ -33,6 +34,7 @@ struct ContentView: View {
             HStack {
                 Button("Load") {
                     player.load(url: streamURL)
+                    analytics.startMonitoring(player: player.player)
                 }
 
                 Button("Play") {
@@ -45,11 +47,55 @@ struct ContentView: View {
             }
             .buttonStyle(.borderedProminent)
 
-            Text(
-                "Playback time: \(player.currentTime, specifier: "%.1f") seconds"
+            Divider()
+
+            Text("Quality of Experience")
+                .font(.title2.bold())
+
+            metricRow(
+                "Startup Time",
+                analytics.metrics.formattedStartupTime
             )
-            .font(.caption)
+
+            metricRow(
+                "Observed Bitrate",
+                analytics.metrics.formattedBitrate
+            )
+
+            metricRow(
+                "Stall Count",
+                "\(analytics.metrics.stallCount)"
+            )
+
+            metricRow(
+                "Buffering Duration",
+                analytics.metrics.formattedBufferingDuration
+            )
+
+            Button("Refresh Metrics") {
+                analytics.refreshMetrics()
+            }
+            .buttonStyle(.bordered)
+
+            Spacer()
         }
         .padding()
+        .onDisappear {
+            analytics.stopMonitoring()
+        }
+    }
+
+    private func metricRow(
+        _ title: String,
+        _ value: String
+    ) -> some View {
+
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value)
+                .fontWeight(.semibold)
+                .monospacedDigit()
+        }
     }
 }
