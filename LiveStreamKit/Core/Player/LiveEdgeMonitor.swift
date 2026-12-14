@@ -64,10 +64,8 @@ final class LiveEdgeMonitor {
             return
         }
 
-        let liveEdge = CMTimeRangeGetEnd(range)
-
         let target = CMTimeSubtract(
-            liveEdge,
+            CMTimeRangeGetEnd(range),
             CMTime(
                 seconds: targetLatency,
                 preferredTimescale: 600
@@ -81,5 +79,3 @@ final class LiveEdgeMonitor {
         )
     }
 }
-
-
