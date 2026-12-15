@@ -6,7 +6,6 @@
 //
 
 
-
 import SwiftUI
 import AVKit
 
@@ -26,132 +25,200 @@ struct ContentView: View {
 
     var body: some View {
 
-        ScrollView {
-            VStack(spacing: 20) {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
 
-                Text("LiveStreamKit")
-                    .font(.largeTitle.bold())
+                    // MARK: - Header
 
-                VideoPlayer(player: player.player)
-                    .frame(height: 240)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    Text("LiveStreamKit")
+                        .font(.largeTitle.bold())
 
-                StreamSelectorView { stream in
-                    player.load(url: stream.url)
-                    analytics.startMonitoring(player: player.player)
-                    recovery.reset()
+                    Text("HLS Playback & QoE Monitoring")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    // MARK: - Video Player
+
+                    VideoPlayer(player: player.player)
+                        .frame(height: 240)
+                        .clipShape(
+                            RoundedRectangle(cornerRadius: 12)
+                        )
+
+                    // MARK: - Playback Status
+
+                    HStack {
+                        Text("Playback Status")
+
+                        Spacer()
+
+                        Text(player.state.description)
+                            .fontWeight(.semibold)
+                    }
+
+                    // MARK: - Stream Selection
+
+                    StreamSelectorView { stream in
+                        loadStream(url: stream.url)
+                    }
+
+                    // MARK: - Playback Controls
+
+                    HStack(spacing: 16) {
+
+                        Button {
+                            player.play()
+                        } label: {
+                            Label("Play", systemImage: "play.fill")
+                        }
+
+                        Button {
+                            player.pause()
+                        } label: {
+                            Label("Pause", systemImage: "pause.fill")
+                        }
+
+                        Button {
+                            loadStream(url: streamURL)
+                        } label: {
+                            Label("Reload", systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Divider()
+
+                    // MARK: - Diagnostics Dashboard
+
+                    DiagnosticsView(
+                        analytics: analytics,
+                        liveEdgeMetrics: liveEdgeMetrics,
+                        playbackState: player.state
+                    )
+
+                    Divider()
+
+                    // MARK: - Live Edge Controls
+
+                    VStack(alignment: .leading, spacing: 12) {
+
+                        Text("Live Edge Controls")
+                            .font(.title2.bold())
+
+                        HStack {
+                            Text("Latency")
+
+                            Spacer()
+
+                            Text(
+                                liveEdgeMetrics.map {
+                                    String(
+                                        format: "%.2f sec",
+                                        $0.latency
+                                    )
+                                } ?? "Unavailable"
+                            )
+                            .fontWeight(.semibold)
+                        }
+
+                        Button {
+                            liveEdgeMonitor.seekToLiveEdge(
+                                player: player.player
+                            )
+                        } label: {
+                            Label(
+                                "Jump to Live Edge",
+                                systemImage: "dot.radiowaves.left.and.right"
+                            )
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    Divider()
+
+                    // MARK: - Playback Recovery
+
+                    VStack(alignment: .leading, spacing: 12) {
+
+                        Text("Playback Recovery")
+                            .font(.title2.bold())
+
+                        HStack {
+                            Text("Retry Count")
+
+                            Spacer()
+
+                            Text("\(recovery.retryCount)")
+                                .fontWeight(.semibold)
+                        }
+
+                        Button {
+                            Task {
+                                _ = await recovery.recover(
+                                    player: player.player
+                                )
+                            }
+                        } label: {
+                            if recovery.isRecovering {
+                                ProgressView()
+                            } else {
+                                Label(
+                                    "Attempt Recovery",
+                                    systemImage: "arrow.trianglehead.2.clockwise"
+                                )
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(recovery.isRecovering)
+                    }
                 }
-                
-                Text("Playback: \(player.state.description)")
-                    .font(.headline)
+                .padding()
+            }
+            .navigationTitle("LiveStreamKit")
+            .navigationBarTitleDisplayMode(.inline)
+        }
 
-                HStack {
-                    Button("Load") {
-                        player.load(url: streamURL)
-                        analytics.startMonitoring(player: player.player)
-                        recovery.reset()
-                    }
+        // MARK: - Automatic Diagnostics Refresh
 
-                    Button("Play") {
-                        player.play()
-                    }
+        .task {
+            while !Task.isCancelled {
 
-                    Button("Pause") {
-                        player.pause()
-                    }
-                }
-                .buttonStyle(.borderedProminent)
+                analytics.refreshMetrics()
 
-                Divider()
-
-                Text("Quality of Experience")
-                    .font(.title2.bold())
-
-                metricRow(
-                    "Startup time",
-                    analytics.metrics.formattedStartupTime
-                )
-
-                metricRow(
-                    "Observed bitrate",
-                    analytics.metrics.formattedBitrate
-                )
-
-                metricRow(
-                    "Stall count",
-                    "\(analytics.metrics.stallCount)"
-                )
-
-                metricRow(
-                    "Buffering duration",
-                    analytics.metrics.formattedBufferingDuration
-                )
-
-                Divider()
-
-                Text("Live Edge Monitoring")
-                    .font(.title2.bold())
-
-                metricRow(
-                    "Live edge latency",
-                    liveEdgeMetrics.map {
-                        String(format: "%.2f sec", $0.latency)
-                    } ?? "Unavailable"
-                )
-
-                metricRow(
-                    "Near live edge",
-                    liveEdgeMetrics?.isNearLiveEdge == true ? "Yes" : "No"
-                )
-
-                Button("Refresh Diagnostics") {
-                    analytics.refreshMetrics()
-                    liveEdgeMetrics = liveEdgeMonitor.calculateMetrics(
+                liveEdgeMetrics =
+                    liveEdgeMonitor.calculateMetrics(
                         for: player.player
                     )
+
+                do {
+                    try await Task.sleep(
+                        for: .seconds(2)
+                    )
+                } catch {
+                    break
                 }
-                .buttonStyle(.bordered)
-
-                Divider()
-
-                Text("Playback Recovery")
-                    .font(.title2.bold())
-
-                metricRow("Retry count", "\(recovery.retryCount)")
-
-                Button {
-                    Task {
-                        _ = await recovery.recover(player: player.player)
-                    }
-                } label: {
-                    if recovery.isRecovering {
-                        ProgressView()
-                    } else {
-                        Text("Attempt Playback Recovery")
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(recovery.isRecovering)
-
             }
-            .padding()
         }
+
         .onDisappear {
             analytics.stopMonitoring()
         }
     }
 
-    private func metricRow(
-        _ title: String,
-        _ value: String
-    ) -> some View {
+    // MARK: - Load Stream
 
-        HStack {
-            Text(title)
-            Spacer()
-            Text(value)
-                .fontWeight(.semibold)
-                .monospacedDigit()
-        }
+    private func loadStream(url: URL) {
+
+        analytics.stopMonitoring()
+        recovery.reset()
+
+        player.load(url: url)
+
+        analytics.startMonitoring(
+            player: player.player
+        )
+
+        liveEdgeMetrics = nil
     }
 }
