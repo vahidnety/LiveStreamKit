@@ -18,13 +18,14 @@ final class PlaybackAnalytics: ObservableObject {
     private var player: AVPlayer?
     private var statusObservation: NSKeyValueObservation?
     private var stallObserver: NSObjectProtocol?
+    private var accessLogObserver: NSObjectProtocol?
 
     private var playbackStartedAt: Date?
     private var bufferingStartedAt: Date?
     private var hasStartedPlayback = false
+    private var hasCountedCurrentStall = false
 
     func startMonitoring(player: AVPlayer) {
-
         stopMonitoring()
 
         self.player = player
@@ -38,7 +39,6 @@ final class PlaybackAnalytics: ObservableObject {
             \.timeControlStatus,
             options: [.initial, .new]
         ) { [weak self] player, _ in
-
             Task { @MainActor in
                 self?.handlePlaybackStatus(player.timeControlStatus)
             }
@@ -49,9 +49,18 @@ final class PlaybackAnalytics: ObservableObject {
             object: item,
             queue: .main
         ) { [weak self] _ in
-
             Task { @MainActor in
                 self?.recordStall()
+            }
+        }
+
+        accessLogObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemNewAccessLogEntry,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshMetrics()
             }
         }
     }
@@ -59,11 +68,8 @@ final class PlaybackAnalytics: ObservableObject {
     private func handlePlaybackStatus(
         _ status: AVPlayer.TimeControlStatus
     ) {
-
         switch status {
-
         case .playing:
-
             if !hasStartedPlayback {
                 hasStartedPlayback = true
 
@@ -72,10 +78,10 @@ final class PlaybackAnalytics: ObservableObject {
                 }
             }
 
+            hasCountedCurrentStall = false
             finishBuffering()
 
         case .waitingToPlayAtSpecifiedRate:
-
             if bufferingStartedAt == nil {
                 bufferingStartedAt = Date()
             }
@@ -89,7 +95,12 @@ final class PlaybackAnalytics: ObservableObject {
     }
 
     private func recordStall() {
+        guard !hasCountedCurrentStall else {
+            return
+        }
+
         metrics.stallCount += 1
+        hasCountedCurrentStall = true
 
         if bufferingStartedAt == nil {
             bufferingStartedAt = Date()
@@ -97,7 +108,6 @@ final class PlaybackAnalytics: ObservableObject {
     }
 
     private func finishBuffering() {
-
         guard let start = bufferingStartedAt else {
             return
         }
@@ -109,18 +119,69 @@ final class PlaybackAnalytics: ObservableObject {
     }
 
     func refreshMetrics() {
-
-        guard let event = player?.currentItem?
-            .accessLog()?.events.last else {
+        guard let player,
+              let item = player.currentItem else {
             return
         }
 
-        metrics.averageBitrate = event.indicatedBitrate
-        metrics.observedBitrate = event.observedBitrate
+        metrics.playbackRate = player.rate
+
+        // Current buffered duration.
+        let currentTime = player.currentTime().seconds
+
+        if currentTime.isFinite,
+           let range = item.loadedTimeRanges
+            .map(\.timeRangeValue)
+            .first(where: {
+                CMTimeRangeContainsTime($0, time: player.currentTime())
+            }) {
+
+            let bufferEnd = CMTimeGetSeconds(
+                CMTimeRangeGetEnd(range)
+            )
+
+            metrics.bufferedDuration = max(
+                0,
+                bufferEnd - currentTime
+            )
+        } else {
+            metrics.bufferedDuration = 0
+        }
+
+        // Access-log bitrate and resolution information.
+        guard let event = item.accessLog()?.events.last else {
+            return
+        }
+
+        metrics.indicatedBitrate = max(0, event.indicatedBitrate)
+        metrics.averageBitrate = metrics.indicatedBitrate
+        metrics.observedBitrate = max(0, event.observedBitrate)
+
+        // Read video dimensions from the current asset's video track.
+        let asset = item.asset
+
+        Task {
+            do {
+                let tracks = try await asset.loadTracks(withMediaType: .video)
+
+                guard let videoTrack = tracks.first else {
+                    return
+                }
+
+                let size = try await videoTrack.load(.naturalSize)
+                let transform = try await videoTrack.load(.preferredTransform)
+
+                let displaySize = size.applying(transform)
+
+                self.metrics.videoWidth = Int(abs(displaySize.width))
+                self.metrics.videoHeight = Int(abs(displaySize.height))
+            } catch {
+                print("Unable to load video resolution: \(error)")
+            }
+        }
     }
 
     func stopMonitoring() {
-
         finishBuffering()
 
         statusObservation = nil
@@ -130,15 +191,25 @@ final class PlaybackAnalytics: ObservableObject {
             self.stallObserver = nil
         }
 
+        if let accessLogObserver {
+            NotificationCenter.default.removeObserver(accessLogObserver)
+            self.accessLogObserver = nil
+        }
+
         player = nil
         playbackStartedAt = nil
         bufferingStartedAt = nil
         hasStartedPlayback = false
+        hasCountedCurrentStall = false
     }
 
     deinit {
         if let stallObserver {
             NotificationCenter.default.removeObserver(stallObserver)
+        }
+
+        if let accessLogObserver {
+            NotificationCenter.default.removeObserver(accessLogObserver)
         }
     }
 }

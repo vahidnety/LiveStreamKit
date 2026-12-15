@@ -10,6 +10,12 @@ import Foundation
 
 struct QoEMetrics: Equatable {
 
+    var indicatedBitrate: Double = 0
+    var videoWidth: Int = 0
+    var videoHeight: Int = 0
+    var bufferedDuration: Double = 0
+    var playbackRate: Float = 1.0
+
     var startupTime: Double?
     var averageBitrate: Double = 0
     var observedBitrate: Double = 0

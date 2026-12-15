@@ -15,22 +15,25 @@ struct DiagnosticsView: View {
     let liveEdgeMetrics: LiveEdgeMetrics?
     let playbackState: PlaybackState
 
-    var body: some View {
+    private var metrics: QoEMetrics {
+        analytics.metrics
+    }
 
+    var body: some View {
         VStack(alignment: .leading, spacing: 16) {
 
             HStack {
                 Text("Playback Diagnostics")
-                    .font(.title2.bold())
+                    .font(.headline)
 
                 Spacer()
 
-                Circle()
-                    .fill(playbackState == .playing ? .green : .orange)
-                    .frame(width: 9, height: 9)
-
-                Text(playbackState.description)
+                Text(String(describing: playbackState))
                     .font(.caption)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(.blue.opacity(0.12))
+                    .clipShape(Capsule())
             }
 
             LazyVGrid(
@@ -40,71 +43,93 @@ struct DiagnosticsView: View {
                 ],
                 spacing: 12
             ) {
+                metricCard(
+                    title: "Indicated Bitrate",
+                    value: formatBitrate(metrics.indicatedBitrate)
+                )
+
+                metricCard(
+                    title: "Observed Bitrate",
+                    value: formatBitrate(metrics.observedBitrate)
+                )
+
+                metricCard(
+                    title: "Video Resolution",
+                    value: resolution
+                )
+
+                metricCard(
+                    title: "Buffered Duration",
+                    value: String(format: "%.2f s", metrics.bufferedDuration)
+                )
+
+                metricCard(
+                    title: "Playback Rate",
+                    value: String(format: "%.2fx", metrics.playbackRate)
+                )
 
                 metricCard(
                     title: "Startup Time",
-                    value: analytics.metrics.formattedStartupTime,
-                    icon: "timer"
+                    value: metrics.startupTime.map {
+                        String(format: "%.2f s", $0)
+                    } ?? "N/A"
                 )
 
                 metricCard(
-                    title: "Bitrate",
-                    value: analytics.metrics.formattedBitrate,
-                    icon: "speedometer"
+                    title: "Stall Count",
+                    value: "\(metrics.stallCount)"
                 )
 
                 metricCard(
-                    title: "Stalls",
-                    value: "\(analytics.metrics.stallCount)",
-                    icon: "exclamationmark.triangle"
-                )
-
-                metricCard(
-                    title: "Buffering",
-                    value: analytics.metrics.formattedBufferingDuration,
-                    icon: "hourglass"
-                )
-
-                metricCard(
-                    title: "Live Latency",
-                    value: liveEdgeMetrics.map {
-                        String(format: "%.2f sec", $0.latency)
-                    } ?? "N/A",
-                    icon: "dot.radiowaves.left.and.right"
-                )
-
-                metricCard(
-                    title: "Near Live Edge",
-                    value: liveEdgeMetrics?.isNearLiveEdge == true ? "Yes" : "No",
-                    icon: "antenna.radiowaves.left.and.right"
+                    title: "Total Buffering",
+                    value: String(
+                        format: "%.2f s",
+                        metrics.totalBufferingDuration
+                    )
                 )
             }
         }
+        .padding()
+        .background(
+            Color(uiColor: .secondarySystemBackground)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var resolution: String {
+        guard metrics.videoWidth > 0,
+              metrics.videoHeight > 0 else {
+            return "N/A"
+        }
+
+        return "\(metrics.videoWidth) × \(metrics.videoHeight)"
+    }
+
+    private func formatBitrate(_ bitrate: Double) -> String {
+        guard bitrate > 0 else {
+            return "N/A"
+        }
+
+        return String(format: "%.2f Mbps", bitrate / 1_000_000)
     }
 
     private func metricCard(
         title: String,
-        value: String,
-        icon: String
+        value: String
     ) -> some View {
-
-        VStack(alignment: .leading, spacing: 10) {
-
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(.blue)
-
-            Text(value)
-                .font(.title3.bold())
-                .monospacedDigit()
-
+        VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            Text(value)
+                .font(.headline)
+                .minimumScaleFactor(0.7)
+                .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(.gray.opacity(0.10))
+        .padding(12)
+        .background(Color(uiColor: .tertiarySystemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }
