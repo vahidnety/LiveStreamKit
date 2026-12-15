@@ -36,6 +36,12 @@ struct ContentView: View {
                     .frame(height: 240)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
 
+                StreamSelectorView { stream in
+                    player.load(url: stream.url)
+                    analytics.startMonitoring(player: player.player)
+                    recovery.reset()
+                }
+                
                 Text("Playback: \(player.state.description)")
                     .font(.headline)
 
