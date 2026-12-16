@@ -10,11 +10,32 @@ import Foundation
 import AVFoundation
 import Combine
 
+
+enum ABRChangeDirection: String {
+    case initial = "Initial"
+    case upgrade = "Upgrade"
+    case downgrade = "Downgrade"
+}
+
+struct ABRQualityEvent: Identifiable {
+    let id = UUID()
+    let date: Date
+    let bitrate: Double
+    let direction: ABRChangeDirection
+
+    var formattedBitrate: String {
+        String(format: "%.2f Mbps", bitrate / 1_000_000)
+    }
+}
+
+
 @MainActor
 final class PlaybackAnalytics: ObservableObject {
 
     @Published private(set) var metrics = QoEMetrics()
+    @Published private(set) var qualityHistory: [ABRQualityEvent] = []
 
+    private var lastRecordedIndicatedBitrate: Double?
     private var player: AVPlayer?
     private var statusObservation: NSKeyValueObservation?
     private var stallObserver: NSObjectProtocol?
@@ -27,7 +48,9 @@ final class PlaybackAnalytics: ObservableObject {
 
     func startMonitoring(player: AVPlayer) {
         stopMonitoring()
-
+        qualityHistory.removeAll()
+        lastRecordedIndicatedBitrate = nil
+        
         self.player = player
         playbackStartedAt = Date()
 
@@ -157,6 +180,8 @@ final class PlaybackAnalytics: ObservableObject {
         metrics.averageBitrate = metrics.indicatedBitrate
         metrics.observedBitrate = max(0, event.observedBitrate)
 
+        recordQualityChange(event.indicatedBitrate)
+
         // Read video dimensions from the current asset's video track.
         let asset = item.asset
 
@@ -201,6 +226,53 @@ final class PlaybackAnalytics: ObservableObject {
         bufferingStartedAt = nil
         hasStartedPlayback = false
         hasCountedCurrentStall = false
+    }
+    
+    private func recordQualityChange(_ bitrate: Double) {
+        guard bitrate.isFinite, bitrate > 0 else {
+            return
+        }
+
+        guard let previous = lastRecordedIndicatedBitrate else {
+            lastRecordedIndicatedBitrate = bitrate
+
+            qualityHistory.insert(
+                ABRQualityEvent(
+                    date: Date(),
+                    bitrate: bitrate,
+                    direction: .initial
+                ),
+                at: 0
+            )
+
+            return
+        }
+
+        // Ignore changes smaller than 5%.
+        let percentageChange = abs(bitrate - previous) / previous
+
+        guard percentageChange >= 0.05 else {
+            return
+        }
+
+        let direction: ABRChangeDirection =
+            bitrate > previous ? .upgrade : .downgrade
+
+        qualityHistory.insert(
+            ABRQualityEvent(
+                date: Date(),
+                bitrate: bitrate,
+                direction: direction
+            ),
+            at: 0
+        )
+
+        // Keep the most recent 20 events.
+        if qualityHistory.count > 20 {
+            qualityHistory.removeLast()
+        }
+
+        lastRecordedIndicatedBitrate = bitrate
     }
 
     deinit {

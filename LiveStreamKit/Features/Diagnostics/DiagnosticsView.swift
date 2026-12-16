@@ -88,6 +88,53 @@ struct DiagnosticsView: View {
                     )
                 )
             }
+            
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Adaptive Bitrate History")
+                        .font(.headline)
+
+                    Spacer()
+
+                    Text("\(analytics.qualityHistory.count) events")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                if analytics.qualityHistory.isEmpty {
+                    Text("Waiting for bitrate information...")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(analytics.qualityHistory) { event in
+                        HStack(spacing: 12) {
+                            Image(systemName: iconForDirection(event.direction))
+                                .foregroundStyle(colorForDirection(event.direction))
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(event.direction.rawValue)
+                                    .font(.subheadline)
+                                    .fontWeight(.medium)
+
+                                Text(event.date, style: .time)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            Spacer()
+
+                            Text(event.formattedBitrate)
+                                .font(.subheadline.monospacedDigit())
+                        }
+
+                        Divider()
+                    }
+                }
+            }
+            .padding(12)
+            .background(Color(uiColor: .tertiarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+
         }
         .padding()
         .background(
@@ -132,4 +179,32 @@ struct DiagnosticsView: View {
         .background(Color(uiColor: .tertiarySystemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
+    
+    
+    private func iconForDirection(
+        _ direction: ABRChangeDirection
+    ) -> String {
+        switch direction {
+        case .initial:
+            return "play.circle"
+        case .upgrade:
+            return "arrow.up.circle.fill"
+        case .downgrade:
+            return "arrow.down.circle.fill"
+        }
+    }
+
+    private func colorForDirection(
+        _ direction: ABRChangeDirection
+    ) -> Color {
+        switch direction {
+        case .initial:
+            return .blue
+        case .upgrade:
+            return .green
+        case .downgrade:
+            return .orange
+        }
+    }
+
 }
