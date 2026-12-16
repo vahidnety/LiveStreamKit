@@ -6,11 +6,13 @@
 //
 
 
+
 import SwiftUI
 
 struct DiagnosticsView: View {
 
     @ObservedObject var analytics: PlaybackAnalytics
+    @ObservedObject var recovery: PlaybackRecovery
 
     let liveEdgeMetrics: LiveEdgeMetrics?
     let playbackState: PlaybackState
@@ -21,6 +23,8 @@ struct DiagnosticsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+
+            // MARK: - Header
 
             HStack {
                 Text("Playback Diagnostics")
@@ -35,6 +39,8 @@ struct DiagnosticsView: View {
                     .background(.blue.opacity(0.12))
                     .clipShape(Capsule())
             }
+
+            // MARK: - QoE Metrics
 
             LazyVGrid(
                 columns: [
@@ -88,8 +94,11 @@ struct DiagnosticsView: View {
                     )
                 )
             }
-            
+
+            // MARK: - Adaptive Bitrate History
+
             VStack(alignment: .leading, spacing: 12) {
+
                 HStack {
                     Text("Adaptive Bitrate History")
                         .font(.headline)
@@ -102,16 +111,22 @@ struct DiagnosticsView: View {
                 }
 
                 if analytics.qualityHistory.isEmpty {
+
                     Text("Waiting for bitrate information...")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+
                 } else {
+
                     ForEach(analytics.qualityHistory) { event in
+
                         HStack(spacing: 12) {
+
                             Image(systemName: iconForDirection(event.direction))
                                 .foregroundStyle(colorForDirection(event.direction))
 
                             VStack(alignment: .leading, spacing: 3) {
+
                                 Text(event.direction.rawValue)
                                     .font(.subheadline)
                                     .fontWeight(.medium)
@@ -135,6 +150,51 @@ struct DiagnosticsView: View {
             .background(Color(uiColor: .tertiarySystemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 12))
 
+            // MARK: - Playback Recovery
+
+            VStack(alignment: .leading, spacing: 10) {
+
+                HStack {
+                    Text("Playback Recovery")
+                        .font(.headline)
+
+                    Spacer()
+
+                    if recovery.isRecovering {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+
+                HStack {
+                    Text("Status")
+                        .foregroundStyle(.secondary)
+
+                    Spacer()
+
+                    Text(recovery.lastRecoveryMessage)
+                        .font(.subheadline)
+                        .multilineTextAlignment(.trailing)
+                }
+
+                HStack {
+                    Text("Retry Count")
+                        .foregroundStyle(.secondary)
+
+                    Spacer()
+
+                    Text("\(recovery.retryCount) / 3")
+                        .font(.subheadline.monospacedDigit())
+                }
+
+                if recovery.isRecovering {
+                    ProgressView("Recovering playback...")
+                        .font(.caption)
+                }
+            }
+            .padding(12)
+            .background(Color(uiColor: .tertiarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .padding()
         .background(
@@ -143,7 +203,10 @@ struct DiagnosticsView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
+    // MARK: - Resolution
+
     private var resolution: String {
+
         guard metrics.videoWidth > 0,
               metrics.videoHeight > 0 else {
             return "N/A"
@@ -152,7 +215,10 @@ struct DiagnosticsView: View {
         return "\(metrics.videoWidth) × \(metrics.videoHeight)"
     }
 
+    // MARK: - Bitrate Formatting
+
     private func formatBitrate(_ bitrate: Double) -> String {
+
         guard bitrate > 0 else {
             return "N/A"
         }
@@ -160,11 +226,15 @@ struct DiagnosticsView: View {
         return String(format: "%.2f Mbps", bitrate / 1_000_000)
     }
 
+    // MARK: - Metric Card
+
     private func metricCard(
         title: String,
         value: String
     ) -> some View {
+
         VStack(alignment: .leading, spacing: 6) {
+
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -179,32 +249,42 @@ struct DiagnosticsView: View {
         .background(Color(uiColor: .tertiarySystemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
-    
-    
+
+    // MARK: - ABR Icons
+
     private func iconForDirection(
         _ direction: ABRChangeDirection
     ) -> String {
+
         switch direction {
+
         case .initial:
             return "play.circle"
+
         case .upgrade:
             return "arrow.up.circle.fill"
+
         case .downgrade:
             return "arrow.down.circle.fill"
         }
     }
 
+    // MARK: - ABR Colors
+
     private func colorForDirection(
         _ direction: ABRChangeDirection
     ) -> Color {
+
         switch direction {
+
         case .initial:
             return .blue
+
         case .upgrade:
             return .green
+
         case .downgrade:
             return .orange
         }
     }
-
 }

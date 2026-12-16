@@ -14,7 +14,7 @@ struct StreamConfiguration: Identifiable {
     let url: URL
     let type: StreamType
 
-    enum StreamType {
+    enum StreamType: Equatable {
         case vod
         case live
     }

@@ -19,9 +19,6 @@ struct ContentView: View {
 
     private let liveEdgeMonitor = LiveEdgeMonitor()
 
-    private let streamURL = URL(
-        string: "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8"
-    )!
 
     var body: some View {
 
@@ -60,7 +57,7 @@ struct ContentView: View {
                     // MARK: - Stream Selection
 
                     StreamSelectorView { stream in
-                        loadStream(url: stream.url)
+                        loadStream(stream)
                     }
 
                     // MARK: - Playback Controls
@@ -80,7 +77,9 @@ struct ContentView: View {
                         }
 
                         Button {
-                            loadStream(url: streamURL)
+                            if let defaultStream = StreamConfiguration.testStreams.first {
+                                loadStream(defaultStream)
+                            }
                         } label: {
                             Label("Reload", systemImage: "arrow.clockwise")
                         }
@@ -93,6 +92,7 @@ struct ContentView: View {
 
                     DiagnosticsView(
                         analytics: analytics,
+                        recovery: recovery,
                         liveEdgeMetrics: liveEdgeMetrics,
                         playbackState: player.state
                     )
@@ -155,9 +155,7 @@ struct ContentView: View {
 
                         Button {
                             Task {
-                                _ = await recovery.recover(
-                                    player: player.player
-                                )
+                                _ = await recovery.recover(streamPlayer: player)
                             }
                         } label: {
                             if recovery.isRecovering {
@@ -170,7 +168,7 @@ struct ContentView: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(recovery.isRecovering)
+                        .disabled(recovery.isRecovering || player.currentURL == nil)
                     }
                 }
                 .padding()
@@ -201,24 +199,44 @@ struct ContentView: View {
             }
         }
 
+        .onAppear {
+            configurePlaybackRecovery()
+        }
         .onDisappear {
             analytics.stopMonitoring()
+            player.onPlaybackStalled = nil
         }
     }
 
     // MARK: - Load Stream
 
-    private func loadStream(url: URL) {
-
+    private func loadStream(_ stream: StreamConfiguration) {
         analytics.stopMonitoring()
         recovery.reset()
 
-        player.load(url: url)
+        player.load(
+            url: stream.url,
+            type: stream.type
+        )
 
         analytics.startMonitoring(
             player: player.player
         )
 
         liveEdgeMetrics = nil
+    }
+    
+    private func configurePlaybackRecovery() {
+        player.onPlaybackStalled = {
+            Task { @MainActor in
+                let recovered = await recovery.recover(
+                    streamPlayer: player
+                )
+
+                if !recovered {
+                    print("Playback recovery failed.")
+                }
+            }
+        }
     }
 }
